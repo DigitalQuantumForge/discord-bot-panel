@@ -1,7 +1,6 @@
 name: Build and Release Miami Bot
 
 on:
-  # Ручной запуск с выбором действия
   workflow_dispatch:
     inputs:
       action:
@@ -10,11 +9,11 @@ on:
         default: 'build'
         type: choice
         options:
-          - build          # Только собрать (без релиза)
-          - release        # Собрать и опубликовать релиз
-          - build_and_release  # Собрать + релиз + создать тег
+          - build
+          - release
+          - build_and_release
       version:
-        description: 'Версия релиза (например: v1.0.0)'
+        description: 'Версия релиза'
         required: false
         default: 'v1.0.0'
         type: string
@@ -23,139 +22,114 @@ on:
         required: false
         default: false
         type: boolean
-
-  # Автоматический запуск по тегу (опционально)
   push:
     tags:
       - 'v*'
 
-jobs:
-  # Job подтверждения (только для workflow_dispatch)
-  confirm:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Показать выбор пользователя
-        run: |
-          echo "📋 Выбранное действие: ${{ github.event.inputs.action }}"
-          echo "📦 Версия: ${{ github.event.inputs.version }}"
-          echo "🏷️  Создать тег: ${{ github.event.inputs.create_tag }}"
-          
-          if [ "${{ github.event.inputs.action }}" = "release" ] || [ "${{ github.event.inputs.action }}" = "build_and_release" ]; then
-            echo "⚠️  ВНИМАНИЕ: Будет опубликован релиз!"
-          fi
+permissions:
+  contents: write
 
-  # Сборка Windows
+jobs:
   build-windows:
-    needs: confirm
-    if: always() && (github.event_name == 'push' || needs.confirm.result == 'success')
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v3
-      
+      - name: Download source archive
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/${{ github.repository }}/archive/refs/heads/main.zip" -OutFile src.zip
+          Expand-Archive -Path src.zip -DestinationPath .
+          $root = Get-ChildItem -Directory | Where-Object { $_.Name -like 'discord-bot-panel-*' } | Select-Object -First 1
+          Move-Item -Path "$($root.FullName)\*" -Destination . -Force
+          Remove-Item -Path $root.FullName -Recurse -Force
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
-      
-      - name: Build Rust Manager
+
+      - name: Build
         run: |
-          cd manager-rust
+          cd MiamiBot/manager-rust
           cargo build --release --target x86_64-pc-windows-msvc
-      
+
       - name: Package
         run: |
           mkdir release
-          copy manager-rust\target\x86_64-pc-windows-msvc\release\MiamiBot.exe release\MiamiBot.exe
-          xcopy python-app release\python-app /E /I
+          copy MiamiBot\manager-rust\target\x86_64-pc-windows-msvc\release\MiamiBot.exe release\MiamiBot.exe
+          xcopy MiamiBot\python-app release\python-app /E /I
           Compress-Archive -Path release\* -DestinationPath miami-bot-win64.zip
-      
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: miami-bot-win64
           path: miami-bot-win64.zip
 
-  # Сборка Linux
   build-linux:
-    needs: confirm
-    if: always() && (github.event_name == 'push' || needs.confirm.result == 'success')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-        with:
-          fetch-depth: 0  # ← ДОБАВЛЕНО
-      
+      - name: Download source archive
+        run: |
+          curl -sL "https://github.com/${{ github.repository }}/archive/refs/heads/main.tar.gz" -o src.tar.gz
+          tar -xzf src.tar.gz
+          mv discord-bot-panel-main/* .
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu
-      
-      - name: Build Rust Manager
+
+      - name: Build
         run: |
-          cd manager-rust
+          cd MiamiBot/manager-rust
           cargo build --release --target x86_64-unknown-linux-gnu
-      
+
       - name: Package
         run: |
           mkdir release
-          cp manager-rust/target/x86_64-unknown-linux-gnu/release/MiamiBot release/MiamiBot
-          cp -r python-app release/python-app
+          cp MiamiBot/manager-rust/target/x86_64-unknown-linux-gnu/release/MiamiBot release/MiamiBot
+          cp -r MiamiBot/python-app release/python-app
           tar -czf miami-bot-linux64.tar.gz -C release .
-      
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: miami-bot-linux64
           path: miami-bot-linux64.tar.gz
 
-  # Публикация релиза (только если выбрано)
   publish-release:
     needs: [build-windows, build-linux]
     if: |
-      always() && 
-      (github.event_name == 'push' || 
-      (github.event.inputs.action == 'release' || github.event.inputs.action == 'build_and_release'))
+      always() &&
+      needs.build-windows.result == 'success' &&
+      needs.build-linux.result == 'success' &&
+      (github.event_name == 'push' ||
+       github.event.inputs.action == 'release' ||
+       github.event.inputs.action == 'build_and_release')
     runs-on: ubuntu-latest
     steps:
-      - name: Download Windows artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: miami-bot-win64
-      
-      - name: Download Linux artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: miami-bot-linux64
-      
-      - name: Create tag (if requested)
+
+      - name: Create tag via GitHub API
         if: github.event.inputs.create_tag == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.event.inputs.version }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag ${{ github.event.inputs.version }}
-          git push origin ${{ github.event.inputs.version }}
-      
+          SHA=$(gh api repos/${{ github.repository }}/git/ref/heads/main --jq '.object.sha')
+          gh api repos/${{ github.repository }}/git/refs -X POST -f ref="refs/tags/${VERSION}" -f sha="${SHA}"
+
       - name: Publish Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.version || github.ref_name }}
           name: Miami Bot ${{ github.event.inputs.version || github.ref_name }}
-          body: |
-            ## Miami Bot ${{ github.event.inputs.version || github.ref_name }}
-            
-            ### Изменения:
-            - Обновлён Rust Manager
-            - Обновлён Python Discord Bot
-            - Обновлена Web Panel
-            
-            ### Установка:
-            - **Windows**: скачайте `miami-bot-win64.zip`
-            - **Linux**: скачайте `miami-bot-linux64.tar.gz`
           files: |
             miami-bot-win64.zip
             miami-bot-linux64.tar.gz
-          draft: false
-          prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
