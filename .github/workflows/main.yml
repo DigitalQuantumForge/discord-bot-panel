@@ -1,26 +1,54 @@
-name: Build Miami Bot
+name: Build and Release Miami Bot
 
 on:
-  push:
-    branches: [ main ]
-    tags: [ 'v*' ]
+  # Ручной запуск с выбором действия
   workflow_dispatch:
     inputs:
       action:
-        description: 'Действие'
+        description: 'Что сделать?'
         required: true
         default: 'build'
         type: choice
         options:
-          - build
-          - release
+          - build          # Только собрать (без релиза)
+          - release        # Собрать и опубликовать релиз
+          - build_and_release  # Собрать + релиз + создать тег
       version:
-        description: 'Версия (например v1.0.0)'
+        description: 'Версия релиза (например: v1.0.0)'
         required: false
         default: 'v1.0.0'
+        type: string
+      create_tag:
+        description: 'Создать новый тег?'
+        required: false
+        default: false
+        type: boolean
+
+  # Автоматический запуск по тегу (опционально)
+  push:
+    tags:
+      - 'v*'
 
 jobs:
+  # Job подтверждения (только для workflow_dispatch)
+  confirm:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Показать выбор пользователя
+        run: |
+          echo "📋 Выбранное действие: ${{ github.event.inputs.action }}"
+          echo "📦 Версия: ${{ github.event.inputs.version }}"
+          echo "🏷️  Создать тег: ${{ github.event.inputs.create_tag }}"
+          
+          if [ "${{ github.event.inputs.action }}" = "release" ] || [ "${{ github.event.inputs.action }}" = "build_and_release" ]; then
+            echo "⚠️  ВНИМАНИЕ: Будет опубликован релиз!"
+          fi
+
+  # Сборка Windows
   build-windows:
+    needs: confirm
+    if: always() && (github.event_name == 'push' || needs.confirm.result == 'success')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,25 +58,28 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       
-      - name: Build
+      - name: Build Rust Manager
         run: |
-          cd MiamiBot/manager-rust
+          cd manager-rust
           cargo build --release --target x86_64-pc-windows-msvc
       
       - name: Package
         run: |
           mkdir release
-          copy MiamiBot\manager-rust\target\x86_64-pc-windows-msvc\release\MiamiBot.exe release\
-          xcopy MiamiBot\python-app release\python-app /E /I
+          copy manager-rust\target\x86_64-pc-windows-msvc\release\MiamiBot.exe release\MiamiBot.exe
+          xcopy python-app release\python-app /E /I
           Compress-Archive -Path release\* -DestinationPath miami-bot-win64.zip
       
-      - name: Upload
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: win64
+          name: miami-bot-win64
           path: miami-bot-win64.zip
 
+  # Сборка Linux
   build-linux:
+    needs: confirm
+    if: always() && (github.event_name == 'push' || needs.confirm.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,43 +89,71 @@ jobs:
         with:
           targets: x86_64-unknown-linux-gnu
       
-      - name: Build
+      - name: Build Rust Manager
         run: |
-          cd MiamiBot/manager-rust
+          cd manager-rust
           cargo build --release --target x86_64-unknown-linux-gnu
       
       - name: Package
         run: |
           mkdir release
-          cp MiamiBot/manager-rust/target/x86_64-unknown-linux-gnu/release/MiamiBot release/
-          cp -r MiamiBot/python-app release/
+          cp manager-rust/target/x86_64-unknown-linux-gnu/release/MiamiBot release/MiamiBot
+          cp -r python-app release/python-app
           tar -czf miami-bot-linux64.tar.gz -C release .
       
-      - name: Upload
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: linux64
+          name: miami-bot-linux64
           path: miami-bot-linux64.tar.gz
 
-  release:
+  # Публикация релиза (только если выбрано)
+  publish-release:
     needs: [build-windows, build-linux]
-    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.action == 'release'
+    if: |
+      always() && 
+      (github.event_name == 'push' || 
+      (github.event.inputs.action == 'release' || github.event.inputs.action == 'build_and_release'))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
         with:
-          name: win64
-      - uses: actions/download-artifact@v4
+          name: miami-bot-win64
+      
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
         with:
-          name: linux64
+          name: miami-bot-linux64
+      
+      - name: Create tag (if requested)
+        if: github.event.inputs.create_tag == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag ${{ github.event.inputs.version }}
+          git push origin ${{ github.event.inputs.version }}
       
       - name: Publish Release
         uses: softprops/action-gh-release@v1
         with:
           tag_name: ${{ github.event.inputs.version || github.ref_name }}
           name: Miami Bot ${{ github.event.inputs.version || github.ref_name }}
+          body: |
+            ## Miami Bot ${{ github.event.inputs.version || github.ref_name }}
+            
+            ### Изменения:
+            - Обновлён Rust Manager
+            - Обновлён Python Discord Bot
+            - Обновлена Web Panel
+            
+            ### Установка:
+            - **Windows**: скачайте `miami-bot-win64.zip`
+            - **Linux**: скачайте `miami-bot-linux64.tar.gz`
           files: |
             miami-bot-win64.zip
             miami-bot-linux64.tar.gz
+          draft: false
+          prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
