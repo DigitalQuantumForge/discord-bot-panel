@@ -27,6 +27,10 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+  actions: read
+
 jobs:
   confirm:
     if: github.event_name == 'workflow_dispatch'
@@ -43,9 +47,13 @@ jobs:
     if: always() && (github.event_name == 'push' || needs.confirm.result == 'success' || needs.confirm.result == 'skipped')
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4.2.2
-        with:
-          fetch-depth: 0
+      - name: Download source archive
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/${{ github.repository }}/archive/refs/heads/main.zip" -OutFile src.zip
+          Expand-Archive -Path src.zip -DestinationPath .
+          $root = Get-ChildItem -Directory | Where-Object { $_.Name -like 'discord-bot-panel-*' } | Select-Object -First 1
+          Move-Item -Path "$($root.FullName)\*" -Destination . -Force
+          Remove-Item -Path $root.FullName -Recurse -Force
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -54,8 +62,7 @@ jobs:
 
       - name: Check structure
         run: |
-          dir
-          dir MiamiBot
+          if (Test-Path MiamiBot/manager-rust/Cargo.toml) { Write-Host "✓ Структура OK" } else { Write-Error "✗ MiamiBot/manager-rust не найден"; exit 1 }
 
       - name: Build Rust Manager
         run: |
@@ -80,9 +87,11 @@ jobs:
     if: always() && (github.event_name == 'push' || needs.confirm.result == 'success' || needs.confirm.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4.2.2
-        with:
-          fetch-depth: 0
+      - name: Download source archive
+        run: |
+          curl -sL "https://github.com/${{ github.repository }}/archive/refs/heads/main.tar.gz" -o src.tar.gz
+          tar -xzf src.tar.gz
+          mv discord-bot-panel-main/* .
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -91,8 +100,7 @@ jobs:
 
       - name: Check structure
         run: |
-          ls -la
-          ls -la MiamiBot/
+          test -f MiamiBot/manager-rust/Cargo.toml && echo "✓ Структура OK" || (echo "✗ MiamiBot/manager-rust не найден" && exit 1)
 
       - name: Build Rust Manager
         run: |
@@ -116,8 +124,11 @@ jobs:
     needs: [build-windows, build-linux]
     if: |
       always() &&
+      needs.build-windows.result == 'success' &&
+      needs.build-linux.result == 'success' &&
       (github.event_name == 'push' ||
-      (github.event.inputs.action == 'release' || github.event.inputs.action == 'build_and_release'))
+       github.event.inputs.action == 'release' ||
+       github.event.inputs.action == 'build_and_release')
     runs-on: ubuntu-latest
     steps:
       - name: Download Windows artifact
@@ -130,13 +141,18 @@ jobs:
         with:
           name: miami-bot-linux64
 
-      - name: Create tag (if requested)
+      - name: Create tag via GitHub API
         if: github.event.inputs.create_tag == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.event.inputs.version }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag ${{ github.event.inputs.version }}
-          git push origin ${{ github.event.inputs.version }}
+          SHA=$(gh api repos/${{ github.repository }}/git/ref/heads/main --jq '.object.sha')
+          gh api repos/${{ github.repository }}/git/refs \
+            -X POST \
+            -f ref="refs/tags/${VERSION}" \
+            -f sha="${SHA}"
+          echo "✓ Тег ${VERSION} создан"
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
@@ -145,19 +161,10 @@ jobs:
           name: Miami Bot ${{ github.event.inputs.version || github.ref_name }}
           body: |
             ## Miami Bot ${{ github.event.inputs.version || github.ref_name }}
-
-            ### Изменения:
-            - Обновлён Rust Manager
-            - Обновлён Python Discord Bot
-            - Обновлена Web Panel
-
-            ### Установка:
-            - **Windows**: скачайте `miami-bot-win64.zip`
-            - **Linux**: скачайте `miami-bot-linux64.tar.gz`
+            - **Windows**: `miami-bot-win64.zip`
+            - **Linux**: `miami-bot-linux64.tar.gz`
           files: |
             miami-bot-win64.zip
             miami-bot-linux64.tar.gz
-          draft: false
-          prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
