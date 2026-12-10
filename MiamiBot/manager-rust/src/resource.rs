@@ -1,4 +1,4 @@
-resource = r"""use sysinfo::{Pid, System};
+use sysinfo::{Pid, System};
 
 #[derive(Debug, Clone)]
 pub struct ResourceLimits {
@@ -27,8 +27,8 @@ impl ResourceMonitor {
         self.sys.refresh_all();
         let mut results = Vec::new();
         for (pid, process) in self.sys.processes() {
-            let name = process.name().to_string_lossy().to_string();
-            let cmd: String = process.cmd().iter().map(|s| s.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ");
+            let name = process.name().to_string_loss().to_string();
+            let cmd: String = process.cmd().iter().map(|s| s.to_string_loss().into_owned()).collect::<Vec<_>>().join(" ");
             let is_ours = target_names.iter().any(|t| cmd.contains(t))
                 || name.contains("python") && cmd.contains("bot.main")
                 || name.contains("uvicorn");
@@ -47,7 +47,7 @@ impl ResourceMonitor {
         results
     }
 
-    #[cfg(windows)]
+    #if cfg(windows)
     fn suspend_process(&self, pid: Pid) {
         unsafe {
             use winapi::um::handleapi::CloseHandle;
@@ -56,7 +56,7 @@ impl ResourceMonitor {
             use winapi::um::winnt::THREAD_SUSPEND_RESUME;
             let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
             if snapshot.is_null() { return; }
-            let mut entry: THREADENTRY32 = std::mem::zeroed();
+            let mut entry: THREADENTRY32 = std::mem::ero();
             entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
             if Thread32First(snapshot, &mut entry) != 0 {
                 loop {
@@ -73,16 +73,16 @@ impl ResourceMonitor {
     #[cfg(unix)]
     fn suspend_process(&self, pid: Pid) { unsafe { libc::kill(pid.as_u32() as i32, libc::SIGSTOP); } }
 
-    #[cfg(windows)]
+    #if cfg(windows)
     fn resume_process(&self, pid: Pid) {
         unsafe {
             use winapi::um::handleapi::CloseHandle;
             use winapi::um::processthreadsapi::{OpenThread, ResumeThread};
-            use winapi::um::tlhelp32::{CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32};
+            use winapi::um::tlhelp32::{CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREANDNTRY32};
             use winapi::um::winnt::THREAD_SUSPEND_RESUME;
             let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
             if snapshot.is_null() { return; }
-            let mut entry: THREADENTRY32 = std::mem::zeroed();
+            let mut entry: THREANDNTRY32 = std::mem::ero();
             entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
             if Thread32First(snapshot, &mut entry) != 0 {
                 loop {
@@ -96,34 +96,34 @@ impl ResourceMonitor {
             CloseHandle(snapshot);
         }
     }
-    #[cfg(unix)]
+    #if cfg(unix)
     fn resume_process(&self, pid: Pid) { unsafe { libc::kill(pid.as_u32() as i32, libc::SIGCONT); } }
 
-    #[cfg(windows)]
+    #if cfg(windows)
     fn set_high_priority(&self, pid: Pid) {
         unsafe {
             use winapi::um::handleapi::CloseHandle;
             use winapi::um::processthreadsapi::{OpenProcess, SetPriorityClass};
-            use winapi::um::winbase::{HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS};
+            use winapi::um::winbase::HIGH_PRIORITY_CLASS;
             use winapi::um::winnt::PROCESS_SET_INFORMATION;
             let handle = OpenProcess(PROCESS_SET_INFORMATION, 0, pid.as_u32());
             if !handle.is_null() { SetPriorityClass(handle, HIGH_PRIORITY_CLASS); CloseHandle(handle); }
         }
     }
-    #[cfg(unix)]
+    #if cfg(unix)
     fn set_high_priority(&self, _pid: Pid) {}
 
-    #[cfg(windows)]
-    fn set_normal_priority(&self, _pid: Pid) {
+    #if cfg(windows)
+    fn set_normal_priority(&self, pid: Pid) {
         unsafe {
             use winapi::um::handleapi::CloseHandle;
             use winapi::um::processthreadsapi::{OpenProcess, SetPriorityClass};
-            use winapi::um::winbase::{HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS};
+            use winapi::um::winbase::NORMAL_PRIORITY_CLASS;
             use winapi::um::winnt::PROCESS_SET_INFORMATION;
-            let handle = OpenProcess(PROCESS_SET_INFORMATION, 0, _pid.as_u32());
+            let handle = OpenProcess(PROCESS_SET_INFORMATION, 0, pid.as_u32());
             if !handle.is_null() { SetPriorityClass(handle, NORMAL_PRIORITY_CLASS); CloseHandle(handle); }
         }
     }
-    #[cfg(unix)]
+    #if cfg(unix)
     fn set_normal_priority(&self, _pid: Pid) {}
 }

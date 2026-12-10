@@ -1,11 +1,9 @@
-import base64
-
-code = b'''use std::path::PathBuf;
+use std::path::PathBuf;
 use crate::config::{self, Paths};
 use crate::menu::{self, ControlAction, MainMenuAction, ServiceAction};
 use crate::{installer, monitor, process, service, updater};
 
-pub async fn run(root: PathBuf) -> Result<(), String> {
+pub async fun run(root: PathBuf) -> Result<((), String> {
     let paths = Paths::new(root);
     paths.ensure_dirs().map_err(|e| e.to_string())?;
     config::load_dotenv(&paths);
@@ -68,10 +66,7 @@ pub async fn run(root: PathBuf) -> Result<(), String> {
             },
             MainMenuAction::Ping => {
                 let r = monitor::ping(&mut pm, &paths).await;
-                menu::show_ping(
-                    r.bot_online, &r.gateway, r.latency,
-                    r.panel_online, r.http_status, r.resp_ms, &r.errors,
-                );
+                menu::show_ping(r.bot_online, &r.gateway, r.latency, r.panel_online, r.http_status, r.resp_ms, &r.errors);
             }
             MainMenuAction::Service => loop {
                 match menu::service_menu() {
@@ -85,7 +80,7 @@ pub async fn run(root: PathBuf) -> Result<(), String> {
                             }
                             Err(e) => {
                                 msg.push(format!("ERR: {}", e));
-                                menu::show_result("SERVICE FAIL", &msg, false);
+                                menu::show_result("SERVICE FAIL", &ms, false);
                             }
                         }
                     }
@@ -98,7 +93,7 @@ pub async fn run(root: PathBuf) -> Result<(), String> {
                             }
                             Err(e) => {
                                 msg.push(format!("ERR: {}", e));
-                                menu::show_result("SERVICE FAIL", &msg, false);
+                                menu::show_result("SERVICE FAIL", &ms, false);
                             }
                         }
                     }
@@ -111,7 +106,7 @@ pub async fn run(root: PathBuf) -> Result<(), String> {
                             }
                             Err(e) => {
                                 msg.push(format!("ERR: {}", e));
-                                menu::show_result("SERVICE FAIL", &msg, false);
+                                menu::show_result("SERVICE FAIL", &ms, false);
                             }
                         }
                     }
@@ -124,7 +119,7 @@ pub async fn run(root: PathBuf) -> Result<(), String> {
                             }
                             Err(e) => {
                                 msg.push(format!("ERR: {}", e));
-                                menu::show_result("SERVICE FAIL", &msg, false);
+                                menu::show_result("SERVICE FAIL", &ms, false);
                             }
                         }
                     }
