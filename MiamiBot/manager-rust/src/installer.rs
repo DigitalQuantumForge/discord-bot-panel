@@ -61,4 +61,4 @@ async fn ensure_runtime(paths: &Paths, log: &mut Vec<String>) -> Result<(), Stri
     let url = json["assets"].as_array().ok_or("Некорректный ответ API")?.iter().find_map(|a| {
         let n = a["name"].as_str()?;
         if n.contains(triple) { a["browser_download_url"].as_str().map(str::to_string) } else { None }
-    }).ok_or("Архив
+    }).ok_or("Архив")
