@@ -1,6 +1,6 @@
 cd /workspaces/discord-bot-panel/MiamiBot/manager-rust/src
 
-python3 << 'PYEOF'
+python3 << "PYEOF"
 content = '''use std::process::Stdio;
 use crate::config::{self, Paths, PYTHON_MIN};
 
