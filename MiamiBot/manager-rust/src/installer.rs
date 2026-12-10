@@ -1,4 +1,3 @@
-cat > /workspaces/discord-bot-panel/MiamiBot/manager-rust/src/installer.rs << 'RUSTEOF'
 use std::process::Stdio;
 use crate::config::{self, Paths, PYTHON_MIN};
 
